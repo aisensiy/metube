@@ -676,6 +676,25 @@ describe('App', () => {
     expect(cancelSelected().disabled).toBe(false);
   });
 
+  it('shows requested quality and actual resolution in completed rows', () => {
+    downloads.done.set('d1', {
+      url: 'd1', title: 'New video', status: 'finished', quality: 'best', download_type: 'video', format: 'any',
+      video_width: 3840, video_height: 2160, checked: false,
+    } as Download);
+    downloads.done.set('d2', {
+      url: 'd2', title: 'Old video', status: 'finished', quality: 'best', download_type: 'video', format: 'any', checked: false,
+    } as Download);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const table = fixture.nativeElement.querySelector('app-completed-section table') as HTMLElement;
+    expect(table.textContent).toContain('Quality');
+    const rows = Array.from(table.querySelectorAll('tbody tr'));
+    const video = rows.find((row) => row.textContent?.includes('New video'))?.textContent;
+    expect(video).toContain('Best');
+    expect(video).toContain('3840 × 2160');
+    expect(rows.find((row) => row.textContent?.includes('Old video'))?.textContent).toContain('Resolution unknown');
+  });
+
   it('enables the Completed toolbar once a row is ticked', async () => {
     downloads.done.set('d1', { url: 'd1', title: 'Done', status: 'finished', checked: false } as Download);
     const fixture = TestBed.createComponent(App);

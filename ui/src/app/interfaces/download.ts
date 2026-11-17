@@ -31,6 +31,8 @@ export interface Download {
   checked: boolean;
   timestamp?: number;
   size?: number;
+  video_width?: number | null;
+  video_height?: number | null;
   error?: string;
   deleting?: boolean;
   chapter_files?: { filename: string, size: number }[];

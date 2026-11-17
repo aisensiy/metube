@@ -11,6 +11,8 @@ import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import logging
+import json
+import subprocess
 import re
 import signal
 import sys
@@ -32,6 +34,24 @@ from url_guard import validate_url, install_socket_guard, socket_guard_scope, do
 from urllib.parse import urlsplit
 
 log = logging.getLogger('ytdl')
+
+
+def _probe_video_resolution(filename):
+    """Read dimensions from the final file without failing the download."""
+    try:
+        result = subprocess.run(
+            ['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+             '-show_entries', 'stream=width,height', '-of', 'json', filename],
+            capture_output=True, text=True, check=True, timeout=20,
+        )
+        streams = json.loads(result.stdout).get('streams', [])
+        if streams:
+            width, height = streams[0].get('width'), streams[0].get('height')
+            if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
+                return width, height
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        log.warning('Could not read video resolution for %s', filename)
+    return None
 
 
 # Fragmented and live downloads can emit a warning per fragment, and the joined
@@ -610,6 +630,8 @@ _DOWNLOAD_INFO_DEFAULTS: dict[str, Any] = {
     "speed": None,
     "eta": None,
     "size": None,
+    "video_width": None,
+    "video_height": None,
     "error": None,
 }
 
@@ -661,6 +683,8 @@ class DownloadInfo:
         # did nothing (#1081).
         self.status = "pending"
         self.size = None
+        self.video_width = None
+        self.video_height = None
         self.timestamp = time.time_ns()
         self.error = error
         # Strip values the state store cannot hold (generators, iterators, locks, etc.)
@@ -780,6 +804,8 @@ _PERSISTED_DOWNLOAD_FIELDS = (
     "msg",
     "filename",
     "size",
+    "video_width",
+    "video_height",
     "chapter_files",
 )
 
@@ -952,7 +978,12 @@ class Download:
                     filename = os.path.join(finaldir, os.path.basename(filepath))
                 else:
                     filename = filepath
-                self.status_queue.put({'status': 'finished', 'filename': filename})
+                status = {'status': 'finished', 'filename': filename}
+                if getattr(self.info, 'download_type', '') == 'video':
+                    resolution = _probe_video_resolution(filename)
+                    if resolution:
+                        status['video_width'], status['video_height'] = resolution
+                self.status_queue.put(status)
                 # For captions-only downloads, yt-dlp may still report a media-like
                 # filepath in MoveFiles. Capture subtitle outputs explicitly so the
                 # UI can link to real caption files.
@@ -1263,6 +1294,8 @@ class Download:
                 # completion: the Downloading table has no size column.
                 if status.get('status') == 'finished':
                     self.info.size = os.path.getsize(fileName) if os.path.exists(fileName) else None
+                    self.info.video_width = status.get('video_width')
+                    self.info.video_height = status.get('video_height')
                 if getattr(self.info, 'download_type', '') == 'thumbnail':
                     # The thumbnail convertor always emits a .jpg, but yt-dlp may
                     # report the pre-conversion media/thumbnail extension
